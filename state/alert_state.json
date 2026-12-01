@@ -9,9 +9,9 @@
    "last_day": "2026-12-01"
   },
   "R1_GEX重置回拉": {
-   "on": false,
+   "on": true,
    "last_day": "2026-12-01"
   }
  },
- "strong_on": false
+ "strong_on": true
 }
