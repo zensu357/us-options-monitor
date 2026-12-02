@@ -119,7 +119,7 @@ python3 -m usoptmon watch --notify bark   --webhook <你的BarkKey>
 本地自测：`export` 上述变量 + `USOPTMON_NOTIFY=mail` 后跑 `watch --test`。
 云端：GitHub 仓库 Secrets 里逐个添加同名变量即可（workflow 已把全部 Secret 映射为环境变量，无需改 yml）。
 
-邮件标题即告警内容，例如 `[期权修复盯盘] 🟢 新触发 R2_VVIX降温`，正文是四条信号状态板 + 风险面 + OPEX 倒计时。
+邮件采用 `multipart/alternative`（**纯文本 + 内联 CSS HTML 双版本**，兼容 QQ/Gmail/Apple Mail 与移动端），标题浓缩日期、阶段、压力指数、修复计数与触发事件（如 `[期权盯盘 12-02] 阶段四 · 压力19 · 修复3/4 · 🔔R1(GEX)/🔔R2(VVIX)/🔔R4(离散)`）；正文完整包含六节：本次告警事件、核心指标与较上日收盘 Δ（SPX/NVDA/VIX/VVIX/VIX9D/VIX3M/VIXEQ、三个比值与原始两值、GEX Call/Put 拆解、Net Delta Call/Put `$B`、SPX 链成交与持仓 P/C）、止跌重置 4 条 + 风险升级 4 条双向 Checklist、五大维度 14 指标状态灯表、美东/北京/UTC 三时区时间与 OPEX 倒计时、10 年回测基率及口径声明。本地可用 `python3 -m usoptmon watch --preview-mail out/mail_preview.html` 离线预览 HTML 效果。
 
 ---
 

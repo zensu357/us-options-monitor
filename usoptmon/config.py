@@ -39,6 +39,7 @@ CBOE_INDEX_QUOTES = {
     "_DSPX": "dspx",
     "_VIXEQ": "vixeq",
     "_SPX": "spx",
+    "NVDA": "nvda",
 }
 
 # CBOE 官方日线历史 CSV(官方结算价;含 VIXEQ 12 年完整历史与盘后 SKEW)
