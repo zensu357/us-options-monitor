@@ -7,10 +7,13 @@ v7 options。这里只聚合成交量(口径为近端到期),不做 greeks。
 
 import datetime
 import time
+from zoneinfo import ZoneInfo
 
 import requests
 
 from . import config, store
+
+ET = ZoneInfo("America/New_York")
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -53,9 +56,21 @@ def _fetch_symbol(s, crumb, symbol):
 
 
 def collect_basket(symbols=None, day=None):
-    """聚合篮子各符号的近端成交量,写 chain_metrics(__BASKET__ 行)。"""
+    """聚合篮子各符号的近端成交量,写 chain_metrics(__BASKET__ 行)。
+
+    防串日守卫:若美东当前已是下一个工作日且目标 day 已有 __BASKET__ 记录,
+    跳过覆写,防止盘前/次日成交量污染前一日收盘数据。
+    """
     symbols = symbols or config.EQ_BASKET
-    day = day or datetime.date.today()
+    day = day or datetime.datetime.now(ET).date()
+    day_iso = day.isoformat()
+    et_today = datetime.datetime.now(ET).date()
+    if et_today > day and et_today.weekday() < 5:
+        existing = {(r.get("date"), r.get("symbol")) for r in store.read("chain_metrics")}
+        if (day_iso, "__BASKET__") in existing:
+            print(f"  [yahoo-opt] 跳过写入:美东当前 {et_today} > 目标日 {day_iso} "
+                  "且已有收盘篮子记录(防跨日覆盖)")
+            return None
     try:
         s, crumb = _session()
     except Exception as e:  # noqa: BLE001
@@ -76,7 +91,7 @@ def collect_basket(symbols=None, day=None):
     if n_ok == 0:
         return None
     row = {
-        "date": day.isoformat(),
+        "date": day_iso,
         "symbol": "__BASKET__",
         "n_symbols": n_ok,
         "call_vol": total["call_vol"],

@@ -29,7 +29,7 @@ TEMPLATE = """<!DOCTYPE html>
         <span class="px-2 py-0.5 rounded text-[11px] font-semibold tracking-wider uppercase bg-slate-900 text-white">US OPTIONS MONITOR</span>
         <h1 class="text-lg font-bold tracking-tight">美股期权微观结构监控 · {{ date }}</h1>
       </div>
-      <p class="text-xs text-slate-500 mt-1">免费数据源复刻版 · SPX {{ '%.2f'|format(spx) }} · VIX {{ vix }} · VVIX {{ vvix }} · 数据时点 {{ quote_ts }}</p>
+      <p class="text-xs text-slate-500 mt-1">免费数据源复刻版 · SPX {{ spx_s }} · VIX {{ vix_s }} · VVIX {{ vvix_s }} · VIXEQ {{ vixeq_s }} · 数据时点 {{ quote_ts }}</p>
     </div>
     <div class="flex items-center gap-3">
       <div class="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2">
@@ -63,10 +63,11 @@ TEMPLATE = """<!DOCTYPE html>
     <h3 class="text-sm font-bold">波动率期限结构 <span class="text-[11px] font-medium text-slate-500 ml-1">{{ term_badge }}</span></h3>
     <div class="relative h-48 mt-2"><canvas id="tsChart"></canvas></div>
     <div class="mt-2 pt-2 border-t border-slate-100 grid grid-cols-3 gap-2 text-center text-xs">
-      <div><div class="text-slate-400">VIX9D</div><div class="font-bold tabular-nums">{{ vix9d }}</div></div>
-      <div><div class="text-slate-400">VIX 30D</div><div class="font-bold tabular-nums">{{ vix }}</div></div>
-      <div><div class="text-slate-400">VIX3M(=VXV)</div><div class="font-bold tabular-nums">{{ vix3m }}</div></div>
+      <div><div class="text-slate-400">VIX9D</div><div class="font-bold tabular-nums">{{ vix9d_s }}</div></div>
+      <div><div class="text-slate-400">VIX 30D</div><div class="font-bold tabular-nums">{{ vix_s }}</div></div>
+      <div><div class="text-slate-400">VIX3M(=VXV)</div><div class="font-bold tabular-nums">{{ vix3m_s }}</div></div>
     </div>
+    <div class="mt-1.5 text-[11px] text-slate-500 text-center tabular-nums">VIX/VXV {{ vixvxv_s }} · VIX9D/VIX {{ vix9dvix_s }}</div>
   </div>
 
   <div class="bg-white border border-slate-200 rounded-lg p-4">
@@ -80,23 +81,25 @@ TEMPLATE = """<!DOCTYPE html>
     <div class="space-y-3 mt-3">
       <div>
         <div class="flex justify-between text-xs"><span class="font-semibold">SPX GEX($B / 1% move)</span>
-        <span class="font-bold tabular-nums {{ 'text-red-600' if gex is not none and gex < 0 else 'text-emerald-600' }}">{{ gex if gex is not none else '--' }}</span></div>
+        <span class="font-bold tabular-nums {{ 'text-red-600' if gex is not none and gex < 0 else 'text-emerald-600' }}">{{ gex_s }}</span></div>
         <div class="relative h-4 mt-1 bg-slate-100 border border-slate-200 rounded overflow-hidden">
           <div class="absolute inset-y-0 left-0 w-1/2 bg-red-50/70"></div><div class="absolute inset-y-0 right-0 w-1/2 bg-emerald-50/60"></div>
           <div class="absolute inset-y-0 border-l-2 border-slate-800 z-10" style="left:50%"></div>
           {% if gex is not none %}<div class="absolute inset-y-0.5 rounded-sm {{ 'bg-red-600/85 right-1/2' if gex < 0 else 'bg-emerald-600/85 left-1/2' }}" style="width: {{ gex_pct }}%"></div>{% endif %}
         </div>
+        {% if gex_sub %}<div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">{{ gex_sub }}</div>{% endif %}
       </div>
       <div>
         <div class="flex justify-between text-xs"><span class="font-semibold">Net Delta 代理(±100)</span>
-        <span class="font-bold tabular-nums {{ 'text-red-600' if nd is not none and nd < 0 else 'text-emerald-600' }}">{{ nd if nd is not none else '--' }}</span></div>
+        <span class="font-bold tabular-nums {{ 'text-red-600' if nd is not none and nd < 0 else 'text-emerald-600' }}">{{ nd_s }}</span></div>
         <div class="relative h-4 mt-1 bg-slate-100 border border-slate-200 rounded overflow-hidden">
           <div class="absolute inset-y-0 left-0 w-1/2 bg-red-50/70"></div><div class="absolute inset-y-0 right-0 w-1/2 bg-emerald-50/60"></div>
           <div class="absolute inset-y-0 border-l-2 border-slate-800 z-10" style="left:50%"></div>
           {% if nd is not none %}<div class="absolute inset-y-0.5 rounded-sm {{ 'bg-red-600/85 right-1/2' if nd < 0 else 'bg-emerald-600/85 left-1/2' }}" style="width: {{ nd_pct }}%"></div>{% endif %}
         </div>
+        {% if nd_sub %}<div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">{{ nd_sub }}</div>{% endif %}
       </div>
-      <div class="text-[11px] text-slate-500">GEX 累计 {{ n_chain_days }} 日,历史极值待自积累后替换他家"-8.6B 底线"。</div>
+      <div class="text-[11px] text-slate-500">SPX 链累计 {{ n_chain_days }} 个交易日,历史极值待自积累后替换他家"-8.6B 底线"。</div>
     </div>
   </div>
 </section>
@@ -107,13 +110,16 @@ TEMPLATE = """<!DOCTYPE html>
   {% for gtitle, items in indicator_groups %}
     <div class="border border-slate-200 rounded-lg p-3.5">
       <h3 class="text-xs font-bold tracking-wide mb-2">{{ gtitle }}</h3>
-      {% for name, label, thresh, note, status, val in items %}
+      {% for name, label, thresh, note, status, val, sub in items %}
       <div class="flex items-center justify-between gap-2 py-1.5 {{ 'border-t border-slate-100' if not loop.first }}">
         <div class="min-w-0">
           <div class="text-xs font-semibold flex items-center gap-1.5"><span class="dot dot-{{ status }}"></span>{{ label }}</div>
           <div class="text-[11px] text-slate-400 truncate">{{ thresh }}{% if note %} · {{ note }}{% endif %}</div>
         </div>
-        <div class="text-xs font-bold tabular-nums shrink-0">{{ val }}</div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-bold tabular-nums">{{ val }}</div>
+          {% if sub %}<div class="text-[10px] text-slate-400 tabular-nums">{{ sub }}</div>{% endif %}
+        </div>
       </div>
       {% endfor %}
     </div>
@@ -130,7 +136,7 @@ TEMPLATE = """<!DOCTYPE html>
       <div class="flex items-start gap-2 py-1.5 {{ 'border-t border-slate-100' if not loop.first }}">
         <span class="dot mt-1 {{ 'dot-red' if it.triggered else 'dot-na' }}"></span>
         <div><div class="text-xs font-semibold">{{ it.text }}</div>
-        <div class="text-[11px] {{ 'text-red-600 font-semibold' if it.triggered else 'text-slate-400' }}">{{ '已触发' if it.triggered else '未触发' }}</div></div>
+        <div class="text-[11px] {{ 'text-red-600 font-semibold' if it.triggered else 'text-slate-400' }}">{{ '已触发' if it.triggered else ('数据缺失' if not it.available else '未触发') }}{% if it.detail %} · <span class="tabular-nums">{{ it.detail }}</span>{% endif %}</div></div>
       </div>
       {% endfor %}
     </div>
@@ -140,7 +146,7 @@ TEMPLATE = """<!DOCTYPE html>
       <div class="flex items-start gap-2 py-1.5 {{ 'border-t border-slate-100' if not loop.first }}">
         <span class="dot mt-1 {{ 'dot-green' if it.triggered else 'dot-na' }}"></span>
         <div><div class="text-xs font-semibold">{{ it.text }}</div>
-        <div class="text-[11px] {{ 'text-emerald-700 font-semibold' if it.triggered else 'text-slate-400' }}">{{ '条件满足' if it.triggered else '未满足' }}</div></div>
+        <div class="text-[11px] {{ 'text-emerald-700 font-semibold' if it.triggered else 'text-slate-400' }}">{{ '条件满足' if it.triggered else ('数据缺失' if not it.available else '未满足') }}{% if it.detail %} · <span class="tabular-nums">{{ it.detail }}</span>{% endif %}</div></div>
       </div>
       {% endfor %}
     </div>
@@ -158,12 +164,12 @@ TEMPLATE = """<!DOCTYPE html>
   <div class="font-bold text-slate-700 mb-1">口径与免责</div>
   dealer 持仓方向为假设推断;GEX 为 naive 口径(call 正 / put 负),与 SpotGamma 头条同公式、量级可比;P/C 为链自算代理;
   Net Delta 为重标定代理(±100)。阈值全部移植自原仪表盘,视为待拟合先验。仅用于研究复盘,不构成投资建议。
-  底层数据:Yahoo chart API + CBOE delayed quotes({{ quote_ts }})。
+  底层数据:Yahoo chart API + CBOE 官方日线 CSV / delayed quotes({{ quote_ts }})。
 </section>
 </main>
 
 <script>
-const tsData = { labels: ['VIX9D','VIX 30D','VIX3M'], values: [{{ vix9d }}, {{ vix }}, {{ vix3m }}] };
+const tsData = { labels: ['VIX9D','VIX 30D','VIX3M'], values: [{{ vix9d_js }}, {{ vix_js }}, {{ vix3m_js }}] };
 const pcData = { labels: ['个股(篮子)','综合','指数(SPX)'], values: [{{ pc_eq if pc_eq is not none else 'null' }}, {{ pc_total if pc_total is not none else 'null' }}, {{ pc_idx if pc_idx is not none else 'null' }}], thresholds: [0.80, 1.25, 1.25] };
 {% if stress_hist %}
 const stressHist = {{ stress_hist }};
@@ -196,10 +202,33 @@ const stressHist = {{ stress_hist }};
 """
 
 
+def _fmt(v, spec=".2f", missing="--"):
+    return format(v, spec) if v is not None else missing
+
+
+def _js_num(v):
+    return f"{v:.4f}" if v is not None else "null"
+
+
 def _pct(v, cap):
     if v is None:
         return 0
     return round(min(abs(v) / cap, 1.0) * 50, 1)
+
+
+def _indicator_sub(key, s):
+    """返回比值/聚合指标的原始值复核明细(缺项不伪造)。"""
+    if key == "vixeqVix" and (s.get("vixeq") is not None or s.get("vix") is not None):
+        return f"VIXEQ {_fmt(s.get('vixeq'))} / VIX {_fmt(s.get('vix'))}"
+    if key == "vixvxv" and (s.get("vix") is not None or s.get("vix3m") is not None):
+        return f"VIX {_fmt(s.get('vix'))} / VIX3M {_fmt(s.get('vix3m'))}"
+    if key == "vix9dvix" and (s.get("vix9d") is not None or s.get("vix") is not None):
+        return f"VIX9D {_fmt(s.get('vix9d'))} / VIX {_fmt(s.get('vix'))}"
+    if key == "spxGex" and s.get("callGex") is not None and s.get("putGex") is not None:
+        return f"C {s['callGex']:.2f} − P {s['putGex']:.2f}"
+    if key == "netDelta" and s.get("deltaCallB") is not None and s.get("deltaPutB") is not None:
+        return f"C ${s['deltaCallB']:.1f}B vs P ${s['deltaPutB']:.1f}B"
+    return ""
 
 
 def _status_pairs(s):
@@ -209,8 +238,17 @@ def _status_pairs(s):
         for key, label, thresh, note in items:
             status = stress.eval_indicator(key, s)
             val = s.get(key)
-            val_s = "--" if val is None else f"{val:g}"
-            row.append((key, label, thresh, note, status, val_s))
+            if val is None:
+                val_s = "--"
+            elif key in ("vixeqVix", "vixvxv", "vix9dvix", "pc_eq", "pc_total", "pc_idx"):
+                val_s = f"{val:.4f}"
+            elif key in ("spxGex", "dealerGamma"):
+                val_s = f"{val:+.2f}"
+            elif key == "netDelta":
+                val_s = f"{val:+.1f}"
+            else:
+                val_s = f"{val:.2f}"
+            row.append((key, label, thresh, note, status, val_s, _indicator_sub(key, s)))
         rows.append((gtitle, row))
     return rows
 
@@ -242,14 +280,28 @@ def render(snapshot, date_str, quote_ts=None):
                   else "text-amber-600" if stress_v is not None and stress_v >= 40
                   else "text-emerald-600")
     is_back = (s.get("vixvxv") or 0) > 1.0 or (s.get("vix9dvix") or 0) > 1.0
+    spx_chain_days = len({r.get("date") for r in store.read("chain_metrics")
+                          if r.get("symbol") == "SPX" and r.get("date")})
+    gex_sub = ""
+    if s.get("callGex") is not None and s.get("putGex") is not None:
+        gex_sub = f"Call GEX +{s['callGex']:.2f}B · Put GEX −{s['putGex']:.2f}B"
+    nd_sub = ""
+    if s.get("deltaCallB") is not None and s.get("deltaPutB") is not None:
+        nd_sub = f"Call Delta ${s['deltaCallB']:.1f}B · Put Delta ${s['deltaPutB']:.1f}B"
     from jinja2 import Template
     html = Template(TEMPLATE).render(
         date=date_str,
-        spx=s.get("spx") or 0,
-        vix=s.get("vix") or 0,
-        vvix=s.get("vvix") or 0,
-        vix9d=s.get("vix9d") or 0,
-        vix3m=s.get("vix3m") or 0,
+        spx_s=_fmt(s.get("spx")),
+        vix_s=_fmt(s.get("vix")),
+        vvix_s=_fmt(s.get("vvix")),
+        vix9d_s=_fmt(s.get("vix9d")),
+        vix3m_s=_fmt(s.get("vix3m")),
+        vixeq_s=_fmt(s.get("vixeq")),
+        vixvxv_s=_fmt(s.get("vixvxv"), ".4f"),
+        vix9dvix_s=_fmt(s.get("vix9dvix"), ".4f"),
+        vix9d_js=_js_num(s.get("vix9d")),
+        vix_js=_js_num(s.get("vix")),
+        vix3m_js=_js_num(s.get("vix3m")),
         quote_ts=quote_ts or "-",
         stress=stress_v,
         stress_cls=stress_cls,
@@ -259,8 +311,12 @@ def render(snapshot, date_str, quote_ts=None):
         regime_text_cls=color_cls[2],
         indicator_groups=_status_pairs(s),
         gex=s.get("spxGex"),
+        gex_s=_fmt(s.get("spxGex"), "+.2f"),
+        gex_sub=gex_sub,
         gex_pct=_pct(s.get("spxGex"), 130),
         nd=s.get("netDelta"),
+        nd_s=_fmt(s.get("netDelta"), "+.1f"),
+        nd_sub=nd_sub,
         nd_pct=_pct(s.get("netDelta"), 100),
         pc_eq=s.get("pc_eq"),
         pc_total=s.get("pc_total"),
@@ -269,7 +325,7 @@ def render(snapshot, date_str, quote_ts=None):
         checklists=s["checklists"],
         risk_hits=sum(1 for it in s["checklists"]["risk"] if it["triggered"]),
         reset_hits=sum(1 for it in s["checklists"]["reset"] if it["triggered"]),
-        n_chain_days=len(store.read("chain_metrics")),
+        n_chain_days=spx_chain_days,
         stress_hist=_stress_history(),
     )
     config.OUT.mkdir(parents=True, exist_ok=True)

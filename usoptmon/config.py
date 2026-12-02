@@ -29,6 +29,29 @@ YAHOO_SYMBOLS = {
     "NVDA": "nvda",
 }
 
+# CBOE 官方 delayed quotes 实时/最新指数报价(一手源,实时巡检优先于 Yahoo)
+CBOE_INDEX_QUOTES = {
+    "_VIX": "vix",
+    "_VIX9D": "vix9d",
+    "_VIX3M": "vix3m",
+    "_VVIX": "vvix",
+    "_SKEW": "skew",
+    "_DSPX": "dspx",
+    "_VIXEQ": "vixeq",
+    "_SPX": "spx",
+}
+
+# CBOE 官方日线历史 CSV(官方结算价;含 VIXEQ 12 年完整历史与盘后 SKEW)
+CBOE_HISTORY_FILES = {
+    "VIX_History.csv": ("vix", "CLOSE"),
+    "VIX9D_History.csv": ("vix9d", "CLOSE"),
+    "VIX3M_History.csv": ("vix3m", "CLOSE"),
+    "VVIX_History.csv": ("vvix", "VVIX"),
+    "SKEW_History.csv": ("skew", "SKEW"),
+    "DSPX_History.csv": ("dspx", "DSPX"),
+    "VIXEQ_History.csv": ("vixeq", "VIXEQ"),
+}
+
 # 个股/ETF 篮子:自算"个股 P/C 代理"(官方全市场口径不可得)
 EQ_BASKET = ["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "MSFT", "META", "AMZN", "AVGO", "GOOGL"]
 
@@ -85,18 +108,18 @@ REGIME = {
 STRESS_SCALE = {
     "vix": 15.0, "vvix": 10.0,
     "vixvxv": 9.0, "vix9dvix": 6.0,
-    "gex": 12.0, "dealerGamma": 10.0, "netDelta": 8.0,
+    "spxGex": 12.0, "dealerGamma": 10.0, "netDelta": 8.0,
     "vixeqVix": 15.0,
     "pc_eq": 6.0, "pc_total": 5.0, "pc_idx": 4.0,
 }
 
-# 压力指数各分项归一化区间(原版)
+# 压力指数各分项归一化区间
 STRESS_RANGE = {
     "vix": (14.0, 36.0), "vvix": (85.0, 135.0),
     "vixvxv": (0.88, 1.12), "vix9dvix": (0.88, 1.12),
-    "gex": (-120.0, 20.0),        # 原版: (20-gex)/140 → gex 越负分越高
-    "dealerGamma": (-9.0, 1.0),   # (1-dg)/10;naive 口径下与 gex 同源
-    "netDelta": (-140.0, 20.0),   # (20-nd)/160,重标定后映射 [-100,20]→线性
-    "vixeqVix": (1.35, 2.5),      # (2.5-v)/1.15
+    "spxGex": (-120.0, 20.0),      # (20-gex)/140 → gex 越负分越高(naive $B/1%)
+    "dealerGamma": (-120.0, 20.0), # naive 口径下与 spxGex 同源同尺度(不可混用他家 -9~1)
+    "netDelta": (-140.0, 20.0),    # (20-nd)/160,重标定后映射 [-100,20]→线性
+    "vixeqVix": (1.35, 2.5),       # (2.5-v)/1.15
     "pc_eq": (0.50, 0.90), "pc_total": (0.80, 1.35), "pc_idx": (1.00, 1.40),
 }

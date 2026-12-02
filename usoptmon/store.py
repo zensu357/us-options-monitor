@@ -40,8 +40,13 @@ def write(name, rows, fieldnames=None):
         w.writerows(rows)
 
 
-def upsert(name, rows, key="date"):
-    """按 key(单列或列元组)合并(新值覆盖旧值),排序后整表重写。"""
+def upsert(name, rows, key="date", merge=False):
+    """按 key(单列或列元组)合并,排序后整表重写。
+
+    merge=False: 新行整行覆盖旧行(适合整日指标快照);
+    merge=True:  字段级合并,仅用新行中的非空字段覆盖旧行(适合多源宽表补齐,
+                 防止单源偶发缺失抹空已有列)。
+    """
     if not rows:
         return
     if isinstance(key, str):
@@ -52,7 +57,15 @@ def upsert(name, rows, key="date"):
         key_of = lambda r: tuple(r[c] for c in keycols)  # noqa: E731
     existing = {key_of(r): r for r in read(name)}
     for r in rows:
-        existing[key_of(r)] = r
+        k = key_of(r)
+        if merge and k in existing:
+            merged_row = dict(existing[k])
+            for col, val in r.items():
+                if val not in (None, ""):
+                    merged_row[col] = val
+            existing[k] = merged_row
+        else:
+            existing[k] = r
     merged = sorted(existing.values(), key=key_of)
     write(name, merged)
     return len(merged)

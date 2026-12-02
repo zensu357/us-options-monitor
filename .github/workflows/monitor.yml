@@ -1,11 +1,11 @@
-# 盘中轻量巡检:只盯修复信号(R2/R3/R4),不拉期权链。
-# 全量任务已拆到 eod.yml —— 本文件永远只做轻量,与触发延迟无关。
+# 盘中/收盘统一巡检:每次都拉取完整 CBOE SPX 链 + CBOE/Yahoo 双源波动率指数
+# (完整计算 GEX / Net Delta / VIX/VXV / VIX9D/VIX / VIXEQ/VIX 及原始值)。
+# 收盘后(ET >= 16:20,即 16:15 指数期权真正收盘后)经 need-eod 自动执行全量落盘与提交。
 name: monitor
 
 on:
   schedule:
-    # UTC 14:07 - 20:37 每半小时(冬令时覆盖美股 09:00-15:30 ET)。
-    # 避开 :00/:30 —— GitHub 官方说明整点/半点为调度高峰,任务可能被丢弃。
+    # 仅作兜底(生产调度由 Cloudflare Worker 准点 workflow_dispatch)。
     - cron: "7,37 14-20 * * 1-5"
   workflow_dispatch:
     inputs:
@@ -51,35 +51,43 @@ jobs:
           restore-keys: |
             watch-
 
-      - name: Light watch
+      # 若已收盘(ET>=16:20)且当日缺数据:先全量落盘+报告再 watch(避免同槽位拉两次 SPX 链);
+      # 否则直接全指标实时 watch(含 CBOE SPX 链,完整获取 GEX 与 Net Delta)。
+      - name: Watch or EOD catch-up
+        id: run
         run: |
           set -o pipefail
-          python3 -m usoptmon watch --no-chain ${{ inputs.test_notify == 'true' && '--test' || '' }} | tee -a pipeline.log
-
-      # 自愈:GitHub cron 丢弃率很高,收盘任务可能被跳过。
-      # 盘中每次运行都检查"今天是否已收盘但还没数据",需要就顺手补跑全量。
-      - name: EOD catch-up
-        run: |
-          set -o pipefail
+          TEST_FLAG="${{ inputs.test_notify == 'true' && '--test' || '' }}"
           if python3 -m usoptmon need-eod | tee -a pipeline.log | grep -q "need-eod: YES"; then
-            echo ">>> 补跑收盘全量" | tee -a pipeline.log
+            echo ">>> 收盘全量采集 + 报告 + 盯盘" | tee -a pipeline.log
             python3 -m usoptmon run --years 1 --no-raw | tee -a pipeline.log
-            python3 -m usoptmon watch | tee -a pipeline.log
+            python3 -m usoptmon watch $TEST_FLAG | tee -a pipeline.log
             python3 -m usoptmon mark-eod | tee -a pipeline.log
             git config user.name "usoptmon-bot"
             git config user.email "actions@users.noreply.github.com"
             git add data state
             git commit -m "eod catch-up $(date -u +%F)" || echo "no changes"
             git push || echo "push skipped"
+            echo "did_eod=true" >> "$GITHUB_OUTPUT"
           else
-            echo ">>> 无需补跑" | tee -a pipeline.log
+            echo ">>> 盘中全指标巡检(含 SPX 链)" | tee -a pipeline.log
+            python3 -m usoptmon watch $TEST_FLAG | tee -a pipeline.log
+            echo "did_eod=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Upload EOD report
+        if: steps.run.outputs.did_eod == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: out/
+          retention-days: 30
 
       - name: Step summary
         if: always()
         run: |
           {
-            echo "## usoptmon intraday $(date -u +%Y-%m-%dT%H:%MZ)"
+            echo "## usoptmon $(date -u +%Y-%m-%dT%H:%MZ)"
             echo '```'
             cat pipeline.log 2>/dev/null || echo '(no output)'
             echo '```'

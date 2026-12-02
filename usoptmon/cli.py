@@ -15,25 +15,20 @@ def _core_ok(row):
     return all(row.get(k) not in (None, "") for k in CORE_FIELDS)
 
 
-def _latest_chain_rows(day_iso, _cache={"loaded": False, "rows": None}):
-    """取指定日期的 SPX / 篮子汇总 chain_metrics 行(整表仅读一次)。"""
-    if not _cache["loaded"]:
-        _cache["rows"] = store.read("chain_metrics")
-        _cache["loaded"] = True
-    spx = basket = None
-    for r in _cache["rows"] or []:
-        if r.get("date") != day_iso:
+def _load_chain_index():
+    """把 chain_metrics.csv 索引为 {date: (spx_row, basket_row)}。"""
+    idx = {}
+    for r in store.read("chain_metrics"):
+        d = r.get("date")
+        if not d:
             continue
+        spx, basket = idx.get(d, (None, None))
         if r.get("symbol") == "SPX":
             spx = r
         elif r.get("symbol") == "__BASKET__":
             basket = r
-    return spx, basket
-
-
-def _basket_summary(chains):
-    """已废弃:CBOE 只放行指数链,篮子改由 yahoo_options.collect_basket 采集。"""
-    return None
+        idx[d] = (spx, basket)
+    return idx
 
 
 def _latest_trade_day():
@@ -44,7 +39,7 @@ def _latest_trade_day():
 
 
 def cmd_collect(args):
-    print("[collect] Yahoo 波动率指数…")
+    print("[collect] Yahoo + CBOE 官方波动率指数日线…")
     yahoo.collect(years=args.years)
     if args.light:
         return
@@ -57,12 +52,6 @@ def cmd_collect(args):
     yahoo_options.collect_basket(day=trade_day)
 
 
-def _chain_rows_for_date(day_iso):
-    """当日常规行 + 从 raw 缓存重建篮子行(报告日 = 采集日时直接读内存外缓存)。"""
-    spx, basket = _latest_chain_rows(day_iso)
-    return spx, basket
-
-
 def cmd_score(args):
     vol = store.read("vol_indexes")
     if not vol:
@@ -72,38 +61,51 @@ def cmd_score(args):
     vol = [r for r in vol if _core_ok(r)]
     if skipped:
         print(f"[score] 跳过 {len(skipped)} 个残缺日: {', '.join(skipped[-3:])}")
-    chain_days = {r["date"] for r in store.read("chain_metrics")}
+    chain_idx = _load_chain_index()
+    spx_chain_days = sum(1 for spx, _ in chain_idx.values() if spx is not None)
 
-    # 1) 全历史逐日打分(缺链数据的日期自动归一为"仅波动率"口径)
+    # 1) 全历史逐日打分(保留原始分子/分母,方便直接复核)
+    score_cols = (
+        "spx", "vix", "vix9d", "vix3m", "vixeq", "vvix",
+        "vix9dvix", "vixvxv", "skew", "dspx", "vixeqVix", "nvda",
+        "spxGex", "callGex", "putGex", "dealerGamma",
+        "netDelta", "deltaCallB", "deltaPutB",
+        "pc_eq", "pc_total", "pc_idx",
+    )
     score_rows = []
+    latest_snap = None
     for r in vol:
         d = r["date"]
-        spx_row, basket_row = _chain_rows_for_date(d)
+        spx_row, basket_row = chain_idx.get(d, (None, None))
         snap = stress.build_snapshot(r, spx_row, basket_row)
+        latest_snap = snap
         score_rows.append({
             "date": d,
             "stress": snap["stress"] if snap["stress"] is not None else "",
             "stage": snap["regime"]["stage"],
             "regime_title": snap["regime"]["title"],
             "macro_defense": int(snap["regime"]["macroDefense"]),
-            **{k: ("" if snap.get(k) is None else snap.get(k))
-               for k in ("vix", "vvix", "vix9dvix", "vixvxv", "skew", "dspx",
-                         "vixeqVix", "nvda", "spxGex", "dealerGamma", "netDelta",
-                         "pc_eq", "pc_total", "pc_idx")},
+            **{k: ("" if snap.get(k) is None else snap.get(k)) for k in score_cols},
             "risk_hits": sum(1 for it in snap["checklists"]["risk"] if it["triggered"]),
             "reset_hits": sum(1 for it in snap["checklists"]["reset"] if it["triggered"]),
         })
     store.write("scores", score_rows)
-    print(f"[score] scores.csv 共 {len(score_rows)} 行(链数据仅覆盖最近 {len(chain_days)} 日)")
+    print(f"[score] scores.csv 共 {len(score_rows)} 行(SPX 链覆盖 {spx_chain_days} 日)")
 
     # 2) 最新一日控制台摘要
     latest = score_rows[-1]
     print(f"\n=== {latest['date']} ===")
-    print(f"  压力指数: {latest['stress'] or '--'}/100   阶段: {latest['regime_title']}")
+    print(f"  压力指数: {latest['stress'] if latest['stress'] != '' else '--'}/100   阶段: {latest['regime_title']}")
+    print(f"  原始波动率: VIX9D={latest['vix9d'] or '--'} | VIX={latest['vix'] or '--'} | "
+          f"VIX3M(VXV)={latest['vix3m'] or '--'} | VIXEQ={latest['vixeq'] or '--'} | VVIX={latest['vvix'] or '--'}")
     for k, label, _t, _n in (it for g in stress.INDICATOR_GROUPS for it in g[1]):
         v = latest.get(k, "")
         print(f"  {label:<26} {v if v != '' else '--'}")
-    print(f"  风险触发 {latest['risk_hits']}/4 · 修复触发 {latest['reset_hits']}/4")
+    if latest_snap:
+        print(f"  风险触发 {latest['risk_hits']}/4 · 修复触发 {latest['reset_hits']}/4")
+        for it in latest_snap["checklists"]["reset"]:
+            mark = "✅" if it["triggered"] else ("? " if not it["available"] else "· ")
+            print(f"    [{mark}] {it['text']}  | {it['detail']}")
 
 
 def cmd_report(args):
@@ -112,12 +114,10 @@ def cmd_report(args):
         print("[report] 无完整日线数据,先运行 collect")
         return
     day = args.date or max(vol)
-    spx_row, basket_row = _chain_rows_for_date(day)
+    chain_idx = _load_chain_index()
+    spx_row, basket_row = chain_idx.get(day, (None, None))
     snap = stress.build_snapshot(vol[day], spx_row, basket_row)
-    quote_ts = ""
-    cm = [r for r in store.read("chain_metrics") if r.get("date") == day and r.get("symbol") == "SPX"]
-    if cm:
-        quote_ts = cm[0].get("quote_ts") or ""
+    quote_ts = (spx_row or {}).get("quote_ts") or ""
     path = report.render(snap, day, quote_ts=quote_ts)
     print(f"[report] {path}")
 
@@ -138,10 +138,10 @@ def _eod_last_attempt():
 def cmd_need_eod(args):
     """退出码 0 = 需要补跑收盘全量;1 = 不需要。
 
-    判据:美股已收盘(ET 16:05 之后)、本地还没有"今天"的完整日线,
-    且今天还没尝试过补跑。
+    判据:美股指数期权已真正收盘(ET 16:20 之后,SPX/VIX 衍生品 16:15 ET 收盘)、
+    本地还没有"今天"的完整日线,且今天还没尝试过补跑。
 
-    最后一条很关键:休市日(如感恩节)Yahoo 永远拿不到完整 bar,
+    最后一条很关键:休市日(如感恩节)永远拿不到完整 bar,
     若不加限制,每个巡检槽位都会全量重跑一遍(实测一天 19 次 × 15MB),
     毫无意义。同一天只尝试一次即可。
     """
@@ -151,8 +151,8 @@ def cmd_need_eod(args):
     if et.weekday() >= 5:
         print(f"need-eod: no (weekend {et:%Y-%m-%d})")
         return 1
-    if (et.hour, et.minute) < (16, 5):
-        print(f"need-eod: no (US session not closed, ET {et:%H:%M})")
+    if (et.hour, et.minute) < (16, 20):
+        print(f"need-eod: no (US options session not closed, ET {et:%H:%M} < 16:20)")
         return 1
     today = et.date().isoformat()
     if _eod_last_attempt() == today:

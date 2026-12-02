@@ -29,8 +29,23 @@ TIMEOUT = 30
 
 # Cloudflare bot management:首个请求通过后下发 __cf_bm cookie,
 # 后续请求必须回带,否则 403 —— 因此全程复用同一 Session。
-SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": UA})
+def _new_session():
+    s = requests.Session()
+    s.headers.update({"User-Agent": UA})
+    return s
+
+
+SESSION = _new_session()
+
+
+def _reset_session():
+    """遇到 SSL EOF / 半开连接错误时重建连接池,避免重试复用坏连接。"""
+    global SESSION
+    try:
+        SESSION.close()
+    except Exception:  # noqa: BLE001
+        pass
+    SESSION = _new_session()
 
 
 def get_json(url, headers=None, retries=RETRIES, timeout=TIMEOUT):
@@ -42,6 +57,9 @@ def get_json(url, headers=None, retries=RETRIES, timeout=TIMEOUT):
             if r.status_code == 200:
                 return r.json()
             last = RuntimeError(f"HTTP {r.status_code} for {url}")
+        except requests.exceptions.RequestException as e:
+            last = e
+            _reset_session()
         except Exception as e:  # noqa: BLE001 - 网络失败统一重试
             last = e
         time.sleep(1.5 * (i + 1))
@@ -57,6 +75,9 @@ def get_bytes(url, headers=None, retries=RETRIES, timeout=TIMEOUT):
             if r.status_code == 200:
                 return r.content
             last = RuntimeError(f"HTTP {r.status_code} for {url}")
+        except requests.exceptions.RequestException as e:
+            last = e
+            _reset_session()
         except Exception as e:  # noqa: BLE001
             last = e
         time.sleep(1.5 * (i + 1))
