@@ -2,19 +2,19 @@
  "signals": {
   "R2_VVIX降温": {
    "on": true,
-   "last_day": "2026-12-24"
+   "last_day": "2026-12-28"
   },
   "R4_离散止血": {
    "on": true,
-   "last_day": "2026-12-24"
+   "last_day": "2026-12-28"
   },
   "R1_GEX重置回拉": {
    "on": true,
-   "last_day": "2026-12-24"
+   "last_day": "2026-12-28"
   },
   "R3_倒挂解除": {
    "on": true,
-   "last_day": "2026-12-24"
+   "last_day": "2026-12-28"
   }
  },
  "strong_on": true
